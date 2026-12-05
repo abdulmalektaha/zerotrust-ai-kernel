@@ -1,7 +1,9 @@
 ﻿#include <gtest/gtest.h>
 #include "ztai/taint.hpp"
+#include "ztai/capability.hpp"
 
 using namespace ztai;
+using namespace std::chrono_literals;
 
 TEST(TaintTrackingTest, AllowsTrustedSystemCommand) {
     auto cmd = TaintedString::FromTrusted("SELECT SUM(total) FROM invoices", "admin_ui");
@@ -34,6 +36,60 @@ TEST(TaintTrackingTest, PropagatesTaintAcrossStringConcatenation) {
     EXPECT_EQ(combined.source(), "email_body");
     EXPECT_THROW(
         (void)combined.require_trusted("sql_exec"),
+        SecurityViolationError
+    );
+}
+
+TEST(CapabilityGateTest, AuthorizesValidScopedCapabilityToken) {
+    CapabilityGate gate("super-secret-kernel-key-2026-bizflow");
+    auto base_time = std::chrono::system_clock::time_point{1700000000s};
+
+    auto token = gate.mint("invoices:read", "tenant:acc_001", 30s, base_time);
+    auto wire = token.serialize();
+    auto parsed = CapabilityToken::deserialize(wire);
+
+    EXPECT_NO_THROW(
+        gate.authorize(parsed, "invoices:read", "tenant:acc_001", base_time + 15s)
+    );
+}
+
+TEST(CapabilityGateTest, BlocksPrivilegeEscalationAndCrossTenantAccess) {
+    CapabilityGate gate("super-secret-kernel-key-2026-bizflow");
+    auto base_time = std::chrono::system_clock::time_point{1700000000s};
+
+    auto read_token = gate.mint("invoices:read", "tenant:acc_001", 30s, base_time);
+
+    EXPECT_THROW(
+        gate.authorize(read_token, "invoices:delete", "tenant:acc_001", base_time + 5s),
+        SecurityViolationError
+    );
+
+    EXPECT_THROW(
+        gate.authorize(read_token, "invoices:read", "tenant:acc_999", base_time + 5s),
+        SecurityViolationError
+    );
+}
+
+TEST(CapabilityGateTest, BlocksExpiredCapabilityToken) {
+    CapabilityGate gate("super-secret-kernel-key-2026-bizflow");
+    auto base_time = std::chrono::system_clock::time_point{1700000000s};
+
+    auto token = gate.mint("invoices:read", "tenant:acc_001", 10s, base_time);
+    EXPECT_THROW(
+        gate.authorize(token, "invoices:read", "tenant:acc_001", base_time + 11s),
+        SecurityViolationError
+    );
+}
+
+TEST(CapabilityGateTest, BlocksForgedOrTamperedSignature) {
+    CapabilityGate gate("super-secret-kernel-key-2026-bizflow");
+    auto base_time = std::chrono::system_clock::time_point{1700000000s};
+
+    auto token = gate.mint("invoices:read", "tenant:acc_001", 30s, base_time);
+    token.expires_at_epoch_sec += 99999;
+
+    EXPECT_THROW(
+        gate.authorize(token, "invoices:read", "tenant:acc_001", base_time + 5s),
         SecurityViolationError
     );
 }
