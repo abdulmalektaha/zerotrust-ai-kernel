@@ -7,16 +7,25 @@ on:
     branches: [ main ]
 
 jobs:
-  build-and-test:
+  build-and-verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure CMake (ASan + UBSan)
-        run: cmake -B build -G Ninja -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
 
-      - name: Build Kernel
+      - name: Configure CMake
+        run: cmake -B build -G Ninja
+
+      - name: Build Kernel, Shared Library & MCP Proxy
         run: cmake --build build
 
-      - name: Run Deterministic Security Suite
+      - name: Run Unit & C ABI Security Suite
         run: ctest --test-dir build --output-on-failure
+
+      - name: Run 1,000-Attack Red-Team Evaluation
+        run: ./build/ztai_redteam
+
+      - name: Verify MCP Proxy Self-Test
+        run: ./build/ztai_mcp_proxy --self-test

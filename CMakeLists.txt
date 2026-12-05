@@ -1,5 +1,5 @@
 ﻿cmake_minimum_required(VERSION 3.20)
-project(ZeroTrustAIKernel VERSION 1.3.0 LANGUAGES CXX)
+project(ZeroTrustAIKernel VERSION 1.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,6 +27,17 @@ set_target_properties(ztai_shared PROPERTIES OUTPUT_NAME "ztai")
 if(MINGW)
     target_link_options(ztai_shared PRIVATE -static)
 endif()
+
+add_executable(ztai_mcp_proxy src/mcp_proxy_main.cpp)
+target_link_libraries(ztai_mcp_proxy PRIVATE ztai_core)
+target_compile_options(ztai_mcp_proxy PRIVATE -O3)
+if(MINGW)
+    target_link_options(ztai_mcp_proxy PRIVATE -static)
+endif()
+
+add_executable(ztai_redteam benchmarks/redteam_suite.cpp)
+target_link_libraries(ztai_redteam PRIVATE ztai_core)
+target_compile_options(ztai_redteam PRIVATE -O3)
 
 include(FetchContent)
 FetchContent_Declare(

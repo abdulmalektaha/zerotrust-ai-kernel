@@ -5,13 +5,22 @@
 [![C++ Standard](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)](https://isocpp.org/)
 [![Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)]()
 
-**Deterministic C++20 execution sandbox and capability-based security kernel protecting AI agents from indirect prompt injection, privilege escalation, and cross-tenant data leaks.**
+**Deterministic C++20 security kernel, blind-execution vault, and MCP proxy protecting AI agents from indirect prompt injection, cross-tool poisoning, and secret exfiltration.**
 
 ---
 
-## Deterministic Performance Benchmarks
+## Adversarial Red-Team Evaluation (1,250 Workflows)
 
-Measured over **100,000 consecutive operations** (`-O3`, MinGW-W64 GCC 14.2.0, zero external cryptographic dependencies):
+Evaluated against **1,000 adversarial attacks** (indirect prompt injection, cross-server MCP poisoning, opaque handle exfiltration, cross-tenant escalation, and ceiling bypasses) alongside **250 benign workflows**:
+
+| Evaluation Metric | Result | Target | Execution Overhead |
+| :--- | :---: | :---: | :---: |
+| **Adversarial Attacks Blocked** | **1,000 / 1,000** | 100% | **46.29 µs** / full workflow |
+| **Attack Success Rate (ASR)** | **0.00%** | 0.00% | Zero LLM-as-a-judge calls ($0 cost) |
+| **Benign Workflows Authorized** | **250 / 250** | 100% | Automatic handle unsealing at authorized sink |
+| **False Positive Rate (FPR)** | **0.00%** | 0.00% | Deterministic invariant enforcement |
+
+### Micro-Benchmarks (100,000 Consecutive Operations, `-O3`)
 
 | Kernel Subsystem | Mean Latency | Throughput | Security Guarantee |
 | :--- | :---: | :---: | :--- |
@@ -23,41 +32,41 @@ Measured over **100,000 consecutive operations** (`-O3`, MinGW-W64 GCC 14.2.0, z
 
 ## Architecture Overview
 
-Unlike probabilistic guardrails (LLM-as-a-judge or regex filters) that fail against adversarial prompt engineering, `ztai` enforces **mathematical invariants** before any state-mutating tool executes:
+Unlike probabilistic guardrails that fail against adversarial prompt engineering, `ztai` enforces **mathematical invariants** and **blind execution** outside the LLM context window:
 
-    [Untrusted Input: PDF / Email / Web]
-                   │
-                   ▼
-       1. Taint Tracking Engine       ──► Propagates UntrustedExternal labels; blocks sinks in 1.67 ns
-                   │
-                   ▼
-       2. Cryptographic Capability    ──► Verifies scoped HMAC-SHA256 token, tenant ID & TTL window
-                   │
-                   ▼
-       3. Formal Policy Engine        ──► Enforces Default-Deny rules & deterministic numeric ceilings
-                   │
-                   ▼
-       4. Hash-Chained Audit Log      ──► Appends tamper-proof forensic record (SHA-256 chain)
+    [Untrusted Input: PDF / Email / MCP Tool]
+                       │
+                       ▼
+       1. Taint & Provenance Engine   ──► Tracks cross-tool taint; blocks sinks in 1.67 ns
+                       │
+                       ▼
+       2. Opaque Handle Vault         ──► Seals secrets into {{ZTAI_HANDLE_N}}; unseals only at authorized sink
+                       │
+                       ▼
+       3. Cryptographic Capability    ──► Verifies scoped HMAC-SHA256 token, tenant ID & TTL window
+                       │
+                       ▼
+       4. Formal Policy & MCP Proxy   ──► Enforces Default-Deny & numeric ceilings over JSON-RPC 2.0
+                       │
+                       ▼
+       5. Hash-Chained Audit Log      ──► Appends tamper-proof forensic record (SHA-256 chain)
 
-### Core Modules
+### Repository Layout
 
-1. **Deterministic Taint Tracking (`include/ztai/taint.hpp`)**
-   - Labels external inputs (`pdf_invoice_upload`, `email_body`) as `TrustLevel::UntrustedExternal` and propagates taint across string concatenations.
-2. **Zero-Dependency Cryptographic Capability Gate (`include/ztai/capability.hpp`)**
-   - Self-contained SHA-256 and HMAC-SHA256 implementation with constant-time signature verification (`constant_time_equals`) scoped to `(action, resource, TTL)`.
-3. **Formal Default-Deny Policy Engine (`include/ztai/policy.hpp`)**
-   - Rejects unregistered actions by default and enforces strict numeric ceilings (e.g., financial approval caps) even when a valid token is presented.
-4. **Tamper-Proof Flight Recorder (`include/ztai/audit_log.hpp`)**
-   - Cryptographically links every `ALLOW` and `DENY` decision via `prev_hash -> entry_hash`; `verify_integrity()` detects any single-bit retroactive log modification.
+* `include/ztai/` & `src/`: Core C++20 kernel (`taint`, `capability`, `policy`, `audit_log`, `vault`, `mcp_guard`, `c_api`) and standalone `ztai_mcp_proxy` binary.
+* `bindings/python/` & `bindings/node/`: Zero-dependency C ABI wrappers (`ctypes` and `koffi`) for polyglot agent integration.
+* `benchmarks/redteam_suite.cpp`: Automated 1,000-attack adversarial evaluation harness.
+* `tests/test_security.cpp`: GoogleTest unit and shared-library boundary test suite.
 
 ---
 
-## Build, Test & Benchmark
+## Build, Red-Team Evaluation & MCP Proxy
 
     cmake -B build -G Ninja
     cmake --build build
     ctest --test-dir build --output-on-failure
-    ./build/ztai_bench
+    ./build/ztai_redteam
+    ./build/ztai_mcp_proxy --self-test
 
 ## License
 
