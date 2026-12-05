@@ -1,5 +1,5 @@
 ﻿cmake_minimum_required(VERSION 3.20)
-project(ZeroTrustAIKernel VERSION 1.1.0 LANGUAGES CXX)
+project(ZeroTrustAIKernel VERSION 1.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,6 +13,7 @@ add_library(ztai_core STATIC
     src/policy.cpp
     src/audit_log.cpp
     src/vault.cpp
+    src/mcp_guard.cpp
 )
 target_include_directories(ztai_core PUBLIC include)
 
@@ -22,6 +23,10 @@ add_library(ztai_shared SHARED
 target_link_libraries(ztai_shared PRIVATE ztai_core)
 target_include_directories(ztai_shared PUBLIC include)
 set_target_properties(ztai_shared PROPERTIES OUTPUT_NAME "ztai")
+
+if(MINGW)
+    target_link_options(ztai_shared PRIVATE -static)
+endif()
 
 include(FetchContent)
 FetchContent_Declare(
@@ -41,6 +46,3 @@ gtest_discover_tests(ztai_tests)
 add_executable(ztai_bench benchmarks/bench_latency.cpp)
 target_link_libraries(ztai_bench PRIVATE ztai_core)
 target_compile_options(ztai_bench PRIVATE -O3)
-if(MINGW)
-    target_link_options(ztai_shared PRIVATE -static)
-endif()
