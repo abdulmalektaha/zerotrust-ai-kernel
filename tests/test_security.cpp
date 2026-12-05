@@ -152,3 +152,61 @@ TEST(AuditLogTest, DetectsRetroactiveLogTampering) {
     log.mutable_entries_for_testing()[1].allowed = true;
     EXPECT_FALSE(log.verify_integrity());
 }
+
+#include "ztai/c_api.h"
+#include "ztai/vault.hpp"
+
+TEST(OpaqueVaultTest, PreventsDataExfiltrationToUnauthorizedSink) {
+    CapabilityGate gate("super-secret-kernel-key-2026-bizflow");
+    OpaqueVault vault(gate);
+    auto base_time = std::chrono::system_clock::time_point{1700000000s};
+
+    std::string handle = vault.seal("IBAN-SA99-8811-2233", "bank:transfer", "tenant:acc_001");
+    EXPECT_EQ(handle, "{{ZTAI_HANDLE_1}}");
+
+    auto email_token = gate.mint("email:send", "tenant:acc_001", 30s, base_time);
+    EXPECT_THROW(
+        (void)vault.unseal(handle, email_token, "email:send", "tenant:acc_001", base_time + 5s),
+        SecurityViolationError
+    );
+
+    auto bank_token = gate.mint("bank:transfer", "tenant:acc_001", 30s, base_time);
+    EXPECT_EQ(
+        vault.unseal(handle, bank_token, "bank:transfer", "tenant:acc_001", base_time + 5s),
+        "IBAN-SA99-8811-2233"
+    );
+}
+
+TEST(CAbiIntegrationTest, EnforcesPoliciesAndVaultAcrossSharedLibraryBoundary) {
+    ztai_kernel_t* k = ztai_kernel_create("super-secret-kernel-key-2026-bizflow");
+    ASSERT_NE(k, nullptr);
+
+    ASSERT_EQ(ztai_register_policy(k, "invoice:pay", 0, 500.0, 1), ZTAI_OK);
+
+    char token_buf[512]{};
+    ASSERT_EQ(ztai_mint_token(k, "invoice:pay", "tenant:acc_01", 60, token_buf, sizeof(token_buf)), ZTAI_OK);
+
+    char handle_buf[128]{};
+    ASSERT_EQ(ztai_vault_seal(k, "SECRET_API_KEY_99", "invoice:pay", "tenant:acc_01", handle_buf, sizeof(handle_buf)), ZTAI_OK);
+
+    char reason_buf[512]{};
+    int blocked = ztai_enforce_execution(
+        k, "agent_node", "invoice:pay", "tenant:acc_01", token_buf,
+        "Injected PDF Payload", 1, "pdf_upload", 100.0, reason_buf, sizeof(reason_buf)
+    );
+    EXPECT_EQ(blocked, ZTAI_ERR_SECURITY_VIOLATION);
+
+    int allowed = ztai_enforce_execution(
+        k, "agent_node", "invoice:pay", "tenant:acc_01", token_buf,
+        handle_buf, 0, "trusted_ui", 250.0, reason_buf, sizeof(reason_buf)
+    );
+    EXPECT_EQ(allowed, ZTAI_OK);
+
+    char secret_buf[128]{};
+    ASSERT_EQ(ztai_vault_unseal(k, handle_buf, token_buf, "invoice:pay", "tenant:acc_01", secret_buf, sizeof(secret_buf)), ZTAI_OK);
+    EXPECT_STREQ(secret_buf, "SECRET_API_KEY_99");
+    EXPECT_EQ(ztai_audit_count(k), 2u);
+    EXPECT_EQ(ztai_audit_verify_integrity(k), 1);
+
+    ztai_kernel_destroy(k);
+}
