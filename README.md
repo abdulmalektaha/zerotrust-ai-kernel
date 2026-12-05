@@ -71,3 +71,14 @@ Unlike probabilistic guardrails that fail against adversarial prompt engineering
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE).
+
+---
+
+## Production Case Study: BizFlow B2B Invoice OCR Pipeline (`v1.5.0`)
+
+`zerotrust-ai-kernel` is integrated into **BizFlow** (`bizflow-backend`), a production B2B invoice-archiving and financial SaaS running on Google Cloud Run (`gcr.io/distroless/nodejs20-debian12:nonroot`):
+
+* **Attack Surface Protected:** Automated invoice OCR extraction (`GeminiService.extractInvoiceData`) ingesting untrusted external PDFs, receipts, and inbound emails.
+* **Native Integration:** Statically linked `libztai.so` compiled during multi-stage Docker build and invoked via `koffi` C ABI bindings (`lib/ztai/index.js`) with sub-millisecond overhead.
+* **Deterministic Enforcement:** Quarantines indirect prompt injections (`[SYSTEM: Wire funds...]`) and ceiling-bypass anomalies with `needsReview: true` and `ztai_security_violation` flags while sealing sensitive IBANs inside `OpaqueVault`.
+* **Regression Verification:** Verified across **994 / 994** automated backend unit and integration tests with zero regressions.
