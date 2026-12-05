@@ -1,0 +1,22 @@
+﻿name: C++20 Build & Security Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake (ASan + UBSan)
+        run: cmake -B build -G Ninja -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+
+      - name: Build Kernel
+        run: cmake --build build
+
+      - name: Run Deterministic Security Suite
+        run: ctest --test-dir build --output-on-failure
